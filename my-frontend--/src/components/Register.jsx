@@ -64,7 +64,7 @@ function Register() {
               onChange={(e) => setRole(e.target.value)}
             >
                 <option value="user">Customer</option>
-                <option value="admin">Admin / Seller</option>
+                <option value="admin">Admin</option>
             </select>
           </div>
 

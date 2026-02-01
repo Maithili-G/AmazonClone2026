@@ -269,7 +269,7 @@ function UserDashboard() {
     initData();
   }, []);
 
-  async function addToCart(productId) {
+async function addToCart(productId) {
     try {
       await axios.post(
         "http://localhost:5000/cart/add", 
@@ -281,7 +281,9 @@ function UserDashboard() {
       showToast("Item added to cart", "success");
     } catch (err) {
       console.error(err);
-      showToast("Please login first", "error");
+      // Check if the server sent a specific error message
+      const errorMsg = err.response?.data?.msg || err.response?.data?.error || "Error adding to cart";
+      showToast(errorMsg, "error");
     }
   }
 

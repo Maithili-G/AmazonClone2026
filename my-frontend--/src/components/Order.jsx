@@ -183,8 +183,9 @@ function Orders() {
     fetchOrders();
   }, []);
 
-  // Helper to match the dashboard currency conversion
+
   const getRupeePrice = (price) => Math.floor(price * 83);
+
 
   if (loading) return (
     <div className="flex justify-center items-center min-h-screen bg-white">

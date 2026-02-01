@@ -1,4 +1,4 @@
-// backend-app/routes/auth.js
+
 
 
 const router = require('express').Router();
@@ -6,22 +6,21 @@ const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-// REGISTER
+// CONSTANT SECRET KEY (Must match other files!)
+const ACCESS_SECRET = process.env.JWT_SECRET || "amazon_clone_secret_key";
+const REFRESH_SECRET = process.env.REFRESH_SECRET || "amazon_clone_refresh_secret";
+
+// --- REGISTER ---
 router.post('/register', async (req, res) => {
   try {
-    // 1. Accept 'role' from request body
     const { name, email, password, role } = req.body; 
-    
-    // Check if user exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) return res.status(400).json({ message: "User already exists" });
 
-    // Hash password
+    if (await User.findOne({ email })) 
+      return res.status(400).json({ message: "User already exists" });
+
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // 2. Pass 'role' to new User. 
-    // If frontend sends nothing, default to 'user'
     const newUser = new User({ 
         name, 
         email, 
@@ -37,34 +36,46 @@ router.post('/register', async (req, res) => {
 });
 
 
-// LOGIN (FIXED)
-
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-
-    // 1. Validate User
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ message: "User does not exist" });
 
-    // 2. Compare Password
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
 
-    // 3. Sign Token (Added fallback secret to prevent crashes)
-    const token = jwt.sign(
-      { id: user._id, role: user.role }, 
-      process.env.JWT_SECRET || "my_secret_key_123", 
-      { expiresIn: '1h' } 
+    // 1. I Generate Access Token (Valid for 24 hours)
+    const accessToken = jwt.sign(
+      { id: user._id, role: user.role },
+      ACCESS_SECRET, 
+      { expiresIn: '24h' } 
     );
 
-    // 4. Send Cookie (FIXED HERE)
-    res.cookie('token', token, {
+    // 2. Now I Generate Refresh Token (Valid for 7 days)
+    const refreshToken = jwt.sign(
+      { id: user._id, role: user.role },
+      REFRESH_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    // 3. Send Cookies
+    res.cookie('token', accessToken, {
       httpOnly: true,
-      // CHANGE THIS: Force it to false for local development
+      secure: false, // Localhost = false
+      sameSite: 'lax',
+      maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    });
+
+    res.cookie('refreshToken', refreshToken, {
+      httpOnly: true,
       secure: false, 
-      sameSite: 'lax' // 'strict' can sometimes block redirection on localhost
-    }).send({ role: user.role, name: user.name });
+      sameSite: 'lax',
+      path: '/auth/refresh',
+      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    });
+
+    res.send({ role: user.role, name: user.name });
 
   } catch (err) {
     console.error(err);
@@ -72,33 +83,28 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// VERIFY LOGGED IN
+// --- LOGGED IN CHECK ---
 router.get('/loggedIn', (req, res) => {
   try {
     const token = req.cookies.token;
-    
-    // FIX: Don't return 'false'. Return an object indicating failure.
     if (!token) return res.json({ status: false, role: null });
 
-    const verified = jwt.verify(token, process.env.JWT_SECRET || "fallback_secret");
-    
-    // Success response
+    const verified = jwt.verify(token, ACCESS_SECRET);
     res.send({ status: true, role: verified.role });
     
   } catch (err) {
-    // FIX: Don't return 'false'. Return an object indicating failure.
     res.json({ status: false, role: null });
   }
 });
 
-// LOGOUT
+// --- LOGOUT ---
 router.get('/logout', (req, res) => {
-  res.cookie('token', '', {
-    httpOnly: true,
-    expires: new Date(0),
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict'
-  }).send();
+  res.cookie('token', '', { httpOnly: true, expires: new Date(0) });
+  res.cookie('refreshToken', '', { httpOnly: true, expires: new Date(0), path: '/auth/refresh' });
+  res.send();
 });
 
 module.exports = router;
+
+
+
